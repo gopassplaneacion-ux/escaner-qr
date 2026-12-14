@@ -29,7 +29,7 @@
 
   <div class="card">
     <button id="btnCamara" disabled>Cargando motor QR...</button>
-    <video id="video" playsinline autoplay muted></video>
+    <video id="video" playsinline muted></video>
     <canvas id="canvas"></canvas>
     <div id="estado" class="procesando">Preparando escáner...</div>
   </div>
@@ -67,17 +67,22 @@
     })();
 
     btn.onclick = async function() {
-      btn.disabled = true; // evita el doble toque
+      btn.disabled = true;
+      mostrarEstado('⏳ Abriendo cámara...', 'procesando');
       try {
-        video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        video.muted = true;
+        video.style.display = 'block'; // primero visible
+        video.srcObject = stream;
         await video.play();
-        video.style.display = 'block';
         btn.style.display = 'none';
         mostrarEstado('Apunta a un código QR...', 'procesando');
         escanear();
       } catch (err) {
+        if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+        video.style.display = 'none';
         btn.disabled = false;
-        mostrarEstado('❌ No se pudo acceder a la cámara: ' + err.message, 'error');
+        mostrarEstado('❌ ' + err.name + ': ' + err.message, 'error');
       }
     };
 
