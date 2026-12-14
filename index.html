@@ -67,6 +67,7 @@
     })();
 
     btn.onclick = async function() {
+      btn.disabled = true; // evita el doble toque
       try {
         video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
         await video.play();
@@ -75,6 +76,7 @@
         mostrarEstado('Apunta a un código QR...', 'procesando');
         escanear();
       } catch (err) {
+        btn.disabled = false;
         mostrarEstado('❌ No se pudo acceder a la cámara: ' + err.message, 'error');
       }
     };
