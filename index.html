@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font-family: Arial, sans-serif; padding: 15px; max-width: 500px; margin: auto; background: #f4f6f8; }
+    .card { background: white; padding: 15px; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 15px; }
+    input { width: 100%; padding: 10px; margin: 5px 0 12px 0; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; font-size: 16px; }
+    canvas { display: none; }
+    video { width: 100%; border-radius: 8px; display: none; }
+    button { width: 100%; padding: 12px; background: #1a73e8; color: white; border: none; border-radius: 6px; font-size: 16px; }
+    #estado { padding: 12px; border-radius: 6px; font-weight: bold; text-align: center; margin-top: 10px; font-size: 15px; }
+    .ok { background: #d4edda; color: #155724; }
+    .error { background: #f8d7da; color: #721c24; }
+    .procesando { background: #fff3cd; color: #856404; }
+    ul { padding-left: 20px; max-height: 200px; overflow-y: auto; }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <label><b>Tu Nombre / Usuario:</b></label>
+    <input type="text" id="usuario" placeholder="Ej: Juan Pérez">
+
+    <label><b>N° o Nombre de Empaque actual:</b></label>
+    <input type="text" id="empaque" placeholder="Ej: CAJA-01">
+  </div>
+
+  <div class="card">
+    <button id="btnCamara" disabled>Cargando motor QR...</button>
+    <video id="video" playsinline autoplay muted></video>
+    <canvas id="canvas"></canvas>
+    <div id="estado" class="procesando">Preparando escáner...</div>
+  </div>
+
+  <div class="card">
+    <b>Escaneados en esta sesión (<span id="contador">0</span>):</b>
+    <ul id="lista"></ul>
+  </div>
+
+  <script>
+    // PEGA AQUÍ la URL de tu implementación (termina en /exec)
+    const URL_SCRIPT = 'https://script.google.com/macros/s/AKfycbzT9GJ3SZ7REQlWYGQmDuAS6HWCd62sU7R7uP_L9HSUImpGBXD6TnY-aOd51tRTZnHX/exec';
+
+    let bloqueado = false;
+    let total = 0;
+    let ultimo = '';
+    let visto = 0;
+    const video = document.getElementById('video');
+    const btn = document.getElementById('btnCamara');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    (function cargarLibreria() {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
+      s.onload = function() {
+        btn.disabled = false;
+        btn.innerText = '📷 Activar Cámara';
+        mostrarEstado('Listo para comenzar.', 'procesando');
+      };
+      s.onerror = function() {
+        mostrarEstado('❌ Error cargando el motor QR. Verifica tu conexión a internet.', 'error');
+      };
+      document.head.appendChild(s);
+    })();
+
+    btn.onclick = async function() {
+      try {
+        video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        await video.play();
+        video.style.display = 'block';
+        btn.style.display = 'none';
+        mostrarEstado('Apunta a un código QR...', 'procesando');
+        escanear();
+      } catch (err) {
+        mostrarEstado('❌ No se pudo acceder a la cámara: ' + err.message, 'error');
+      }
+    };
+
+    function escanear() {
+      if (video.readyState === video.HAVE_ENOUGH_DATA && !bloqueado) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0);
+        const d = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(d.data, d.width, d.height);
+        if (code && code.data) {
+          // Ignora el mismo QR mientras siga frente a la cámara
+          const nuevo = code.data !== ultimo || Date.now() - visto > 2000;
+          visto = Date.now();
+          if (nuevo) procesarCodigo(code.data);
+        }
+      }
+      requestAnimationFrame(escanear);
+    }
+
+    function procesarCodigo(decodedText) {
+      const usuario = document.getElementById('usuario').value.trim();
+      const empaque = document.getElementById('empaque').value.trim();
+
+      if (!usuario || !empaque) {
+        mostrarEstado('⚠️ Escribe tu Nombre y el N° de Empaque antes de escanear.', 'error');
+        return;
+      }
+
+      bloqueado = true;
+      mostrarEstado('⏳ Verificando y guardando: ' + decodedText + '...', 'procesando');
+
+      ultimo = decodedText;
+
+      fetch(URL_SCRIPT, {
+        method: 'POST',
+        body: JSON.stringify({ empaque: empaque, codigo: decodedText, usuario: usuario })
+      })
+        .then(r => r.json())
+        .then(res => {
+          mostrarEstado(res.mensaje, res.ok ? 'ok' : 'error');
+          if (res.ok) agregarALista(empaque + ' ➔ ' + decodedText);
+          vibrar(res.ok ? 100 : [200, 100, 200]);
+        })
+        .catch(err => {
+          ultimo = ''; // permite reintentar
+          mostrarEstado('❌ Error de red: ' + err.message, 'error');
+        })
+        .finally(() => setTimeout(() => { bloqueado = false; }, 800));
+    }
+
+    function mostrarEstado(texto, clase) {
+      const div = document.getElementById('estado');
+      div.innerText = texto;
+      div.className = clase;
+    }
+
+    function agregarALista(texto) {
+      total++;
+      document.getElementById('contador').innerText = total;
+      const li = document.createElement('li');
+      li.innerText = texto;
+      const lista = document.getElementById('lista');
+      lista.insertBefore(li, lista.firstChild);
+    }
+
+    function vibrar(patron) {
+      if (navigator.vibrate) navigator.vibrate(patron);
+    }
+  </script>
+</body>
+</html>
