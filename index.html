@@ -52,53 +52,113 @@
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-    (function cargarLibreria() {
+    // Lector nativo del navegador (rápido, sin descargar librerías)
+    let detector = null;
+    if ('BarcodeDetector' in window) {
+      try { detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { detector = null; }
+    }
+
+    function listo() {
+      btn.disabled = false;
+      btn.innerText = '📷 Activar Cámara';
+      mostrarEstado('Listo para comenzar.', 'procesando');
+    }
+
+    if (detector) {
+      listo();
+    } else {
+      // Respaldo: solo se descarga jsQR si el navegador no tiene lector nativo
       const s = document.createElement('script');
       s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
-      s.onload = function() {
-        btn.disabled = false;
-        btn.innerText = '📷 Activar Cámara';
-        mostrarEstado('Listo para comenzar.', 'procesando');
-      };
+      s.onload = listo;
       s.onerror = function() {
         mostrarEstado('❌ Error cargando el motor QR. Verifica tu conexión a internet.', 'error');
       };
       document.head.appendChild(s);
-    })();
+    }
+
+    let stream = null;
+
+    function liberarCamara() {
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+      if (video.srcObject) { video.srcObject = null; }
+    }
+    // Suelta la cámara al recargar o cerrar la página
+    window.addEventListener('pagehide', liberarCamara);
+    window.addEventListener('beforeunload', liberarCamara);
+
+    function pedirCamara(constraints, ms) {
+      return Promise.race([
+        navigator.mediaDevices.getUserMedia(constraints),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('TIMEOUT')), ms))
+      ]);
+    }
 
     btn.onclick = async function() {
       btn.disabled = true;
       mostrarEstado('⏳ Abriendo cámara...', 'procesando');
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        const opciones = { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false };
+        try {
+          stream = await pedirCamara(opciones, 8000);
+        } catch (e) {
+          if (e.message !== 'TIMEOUT') throw e;
+          // Reintento automático con ajustes mínimos
+          mostrarEstado('⏳ Reintentando...', 'procesando');
+          stream = await pedirCamara({ video: true, audio: false }, 8000);
+        }
         video.muted = true;
-        video.style.display = 'block'; // primero visible
+        video.style.display = 'block';
         video.srcObject = stream;
         await video.play();
         btn.style.display = 'none';
         mostrarEstado('Apunta a un código QR...', 'procesando');
         escanear();
       } catch (err) {
-        if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+        liberarCamara();
         video.style.display = 'none';
         btn.disabled = false;
-        mostrarEstado('❌ ' + err.name + ': ' + err.message, 'error');
+        const msg = err.message === 'TIMEOUT'
+          ? 'La cámara no respondió. Cierra otras apps que la usen, recarga e intenta de nuevo.'
+          : err.name + ': ' + err.message;
+        mostrarEstado('❌ ' + msg, 'error');
       }
     };
 
-    function escanear() {
-      if (video.readyState === video.HAVE_ENOUGH_DATA && !bloqueado) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        ctx.drawImage(video, 0, 0);
-        const d = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const code = jsQR(d.data, d.width, d.height);
-        if (code && code.data) {
-          // Ignora el mismo QR mientras siga frente a la cámara
-          const nuevo = code.data !== ultimo || Date.now() - visto > 2000;
-          visto = Date.now();
-          if (nuevo) procesarCodigo(code.data);
-        }
+    let leyendo = false;
+    let ultimaLectura = 0;
+
+    async function leerFrame() {
+      if (detector) {
+        const r = await detector.detect(video);
+        return r.length ? r[0].rawValue : null;
+      }
+      // Respaldo con jsQR (imagen reducida para ir más rápido)
+      const esc = Math.min(1, 640 / video.videoWidth);
+      canvas.width = Math.round(video.videoWidth * esc);
+      canvas.height = Math.round(video.videoHeight * esc);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const d = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(d.data, d.width, d.height);
+      return code ? code.data : null;
+    }
+
+    async function escanear() {
+      const ahora = Date.now();
+      if (!leyendo && !bloqueado && ahora - ultimaLectura > 120 &&
+          video.readyState === video.HAVE_ENOUGH_DATA) {
+        leyendo = true;
+        ultimaLectura = ahora;
+        try {
+          const texto = await leerFrame();
+          if (texto) {
+            // Ignora el mismo QR mientras siga frente a la cámara
+            const nuevo = texto !== ultimo || Date.now() - visto > 2000;
+            visto = Date.now();
+            if (nuevo) procesarCodigo(texto);
+          }
+        } catch (e) { /* frame sin datos, se reintenta */ }
+        leyendo = false;
       }
       requestAnimationFrame(escanear);
     }
