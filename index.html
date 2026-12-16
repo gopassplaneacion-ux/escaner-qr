@@ -333,11 +333,11 @@
         })
       })
         .then(r => r.json())
-                  .then(res => {
+                   .then(res => {
           if (res.ok) {
             enSesion.add(codigo);
             mostrarEstado('✅ Guardado: ' + codigo, 'ok');
-            agregarALista('⚠️ ' + codigo + ' (repetido)');
+            agregarALista(codigo);
             vibrar(100);
           } else {
             ultimo = '';
