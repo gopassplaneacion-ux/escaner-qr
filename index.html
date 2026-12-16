@@ -311,7 +311,7 @@
       // Repetido dentro de esta sesión: aviso inmediato, no se envía
       if (enSesion.has(codigo)) {
         ultimo = codigo;
-        mostrarEstado('⚠️ REPETIDO en esta sesión: ' + codigo, 'error');
+        mostrarEstado(codigo);
         vibrar([200, 100, 200]);
         return;
       }
