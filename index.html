@@ -290,7 +290,7 @@
         try {
           const texto = await leerFrame();
           if (texto) {
-            const nuevo = texto !== ultimo || Date.now() - visto > 2000;
+            const nuevo = texto !== ultimo || Date.now() - visto > 1000;
             visto = Date.now();
             if (nuevo) procesarCodigo(texto.trim());
           }
