@@ -337,7 +337,7 @@
           if (res.ok) {
             enSesion.add(codigo);
             mostrarEstado('✅ Guardado: ' + codigo, 'ok');
-            agregarALista(codigo);
+            agregarALista('⚠️ ' + codigo + ' (repetido)');
             vibrar(100);
           } else {
             ultimo = '';
