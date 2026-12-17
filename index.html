@@ -46,8 +46,8 @@
 <body>
 
   <header class="card">
-    <img class="logo" src="logo.jpeg" alt="Gopass">
-    <img class="mini-logo" src="logo.jpeg" alt="Gopass">
+    <img class="logo" src="logo.png" alt="Gopass">
+    <img class="mini-logo" src="logo.png" alt="Gopass">
     <p class="intro">Aplicación web para registrar tags físicos. Diligencia todos los campos a continuación.</p>
     <p class="nota"><span class="req">*</span> Campo obligatorio</p>
   </header>
@@ -304,14 +304,14 @@
     function procesarCodigo(codigo) {
       if (!codigo) return;
       if (!validar()) {
-        mostrarEstado('⚠️ QR ya registrado en este listado: ' + codigo, 'error');
+        mostrarEstado('⚠️ Completa todos los campos obligatorios.', 'error');
         return;
       }
 
       // Repetido dentro de esta sesión: aviso inmediato, no se envía
       if (enSesion.has(codigo)) {
         ultimo = codigo;
-        mostrarEstado(codigo);
+        mostrarEstado('⚠️ QR ya registrado en este listado: ' + codigo, 'error');
         vibrar([200, 100, 200]);
         return;
       }
@@ -333,7 +333,7 @@
         })
       })
         .then(r => r.json())
-                   .then(res => {
+        .then(res => {
           if (res.ok) {
             enSesion.add(codigo);
             mostrarEstado('✅ Guardado: ' + codigo, 'ok');
