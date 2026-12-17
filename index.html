@@ -37,6 +37,12 @@
     body.escaneando #resumen { display: flex; }
     body.escaneando.editando #formulario { display: block; }
     body.escaneando.editando #resumen { display: none; }
+    .sonido { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px; padding: 8px 12px; background: #f1f3f4; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
+    .sonido input { position: absolute; opacity: 0; width: 0; height: 0; margin: 0; }
+    .sonido .pista { width: 44px; height: 24px; background: #9aa0a6; border-radius: 12px; position: relative; transition: background .2s; flex: none; }
+    .sonido .pista::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; background: #fff; border-radius: 50%; transition: left .2s; }
+    .sonido input:checked + .pista { background: #1a73e8; }
+    .sonido input:checked + .pista::after { left: 23px; }
     #btnAceptar { display: none; margin-top: 14px; }
     body.editando #btnAceptar { display: block; }
     body.escaneando .mini-logo { display: block; }
@@ -74,6 +80,11 @@
   </section>
 
   <section class="card">
+    <label class="sonido" for="chkSonido">
+      <span id="txtSonido">🔊 Sonido activado</span>
+      <input type="checkbox" id="chkSonido" checked>
+      <span class="pista"></span>
+    </label>
     <button id="btnCamara" disabled>Cargando motor QR...</button>
     <p id="faltan"></p>
     <video id="video" playsinline muted></video>
@@ -233,6 +244,7 @@
 
     btn.onclick = async function() {
       if (!validar()) return;
+      prepararAudio(); // el toque del usuario habilita el sonido
       btn.disabled = true;
       mostrarEstado('⏳ Abriendo cámara...', 'procesando');
       try {
@@ -300,6 +312,50 @@
       requestAnimationFrame(escanear);
     }
 
+    // ---------- Sonido ----------
+    let audioCtx = null;
+    let sonidoOn = true;
+    try { if (localStorage.getItem('sonido') === 'off') { sonidoOn = false; $('chkSonido').checked = false; } } catch (e) {}
+    actualizarTxtSonido();
+
+    function actualizarTxtSonido() {
+      $('txtSonido').innerText = sonidoOn ? '🔊 Sonido activado' : '🔇 Sonido desactivado';
+    }
+    function prepararAudio() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+      } catch (e) { audioCtx = null; }
+    }
+    $('chkSonido').addEventListener('change', function() {
+      sonidoOn = this.checked;
+      try { localStorage.setItem('sonido', sonidoOn ? 'on' : 'off'); } catch (e) {}
+      actualizarTxtSonido();
+      if (sonidoOn) { prepararAudio(); pitido(880, 0.12, 'sine', 0); } // prueba
+    });
+
+    function pitido(freq, dur, tipo, retraso) {
+      if (!sonidoOn || !audioCtx) return;
+      try {
+        const t0 = audioCtx.currentTime + (retraso || 0);
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = tipo || 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(0.35, t0 + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(t0); osc.stop(t0 + dur + 0.02);
+      } catch (e) {}
+    }
+    // Guardado: un pitido corto y agudo
+    function sonidoOk()        { pitido(1200, 0.12, 'sine', 0); }
+    // Ya registrado en este listado: dos pitidos graves
+    function sonidoRepetido()  { pitido(440, 0.15, 'square', 0); pitido(440, 0.15, 'square', 0.22); }
+    // Error: un tono grave y largo
+    function sonidoError()     { pitido(180, 0.6, 'sawtooth', 0); }
+
     // ---------- Envío ----------
     function procesarCodigo(codigo) {
       if (!codigo) return;
@@ -313,6 +369,7 @@
         ultimo = codigo;
         mostrarEstado('⚠️ QR ya registrado en este listado: ' + codigo, 'error');
         vibrar([200, 100, 200]);
+        sonidoRepetido();
         return;
       }
 
@@ -339,14 +396,17 @@
             mostrarEstado('✅ Guardado: ' + codigo, 'ok');
             agregarALista(codigo);
             vibrar(100);
+            sonidoOk();
           } else {
             ultimo = '';
             mostrarEstado(res.mensaje, 'error');
+            sonidoError();
           }
         })
         .catch(err => {
           ultimo = '';
           mostrarEstado('❌ Error de red: ' + err.message, 'error');
+          sonidoError();
         })
         .finally(() => setTimeout(() => { bloqueado = false; }, 800));
     }
