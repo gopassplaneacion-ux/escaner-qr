@@ -376,6 +376,32 @@
       requestAnimationFrame(escanear);
     }
 
+    // ---------- Separación del código ----------
+    // Últimos 8 caracteres = número (válido si empieza por 7). Lo anterior = letras/números
+    // (se ignora una barra | o guion al final de esa parte).
+    function partir(c) {
+      const t = (c || '').trim();
+      const num = t.slice(-8);
+      if (num.charAt(0) === '7') {
+        const letras = t.slice(0, t.length - num.length).replace(/[\s|\-_\/\\]+$/, '').trim();
+        return { valido: true, letras: letras, num: num };
+      }
+      return { valido: false, letras: '', num: '' };
+    }
+    // Claves para detectar repetidos: por número y por letras
+    function clavesDe(c) {
+      const p = partir(c);
+      if (!p.valido) return ['C:' + (c || '').trim()];
+      const k = ['N:' + p.num];
+      if (p.letras) k.push('L:' + p.letras);
+      return k;
+    }
+    function textoDe(c) {
+      const p = partir(c);
+      if (!p.valido) return (c || '').trim();
+      return p.letras ? p.letras + '\u00A0\u00A0-\u00A0\u00A0' + p.num : p.num;
+    }
+
     // ---------- Lista y cola de envío ----------
     function uid() {
       return (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
@@ -396,9 +422,9 @@
     function renderItem(i) {
       const li = lis.get(i.id);
       if (!li) return;
-      const t = i.estado === 'enviado' ? '✅ ' + i.codigo + ' — Enviado'
-              : i.estado === 'enviando' ? '📤 ' + i.codigo + ' — Enviando…'
-              : '⏳ ' + i.codigo + ' — Pendiente';
+      const t = i.estado === 'enviado' ? '✅ ' + textoDe(i.codigo) + ' — Enviado'
+              : i.estado === 'enviando' ? '📤 ' + textoDe(i.codigo) + ' — Enviando…'
+              : '⏳ ' + textoDe(i.codigo) + ' — Pendiente';
       li.innerText = t;
     }
     function actualizarPend() {
@@ -476,14 +502,15 @@
         return;
       }
       // Ya escaneado en esta sesión: aviso inmediato, no se envía
-      if (enSesion.has(codigo)) {
+      const claves = clavesDe(codigo);
+      if (claves.some(k => enSesion.has(k))) {
         ultimo = codigo;
-        mostrarEstado('⚠️ QR ya registrado en este listado: ' + codigo, 'error');
+        mostrarEstado('⚠️ QR ya registrado en este listado: ' + textoDe(codigo), 'error');
         vibrar([200, 100, 200]);
         sonidoRepetido();
         return;
       }
-      enSesion.add(codigo);
+      claves.forEach(k => enSesion.add(k));
       ultimo = codigo;
       agregarItem({
         id: uid(), ts: Date.now(), zona: zona.value, supervisor: supervisor.value,
@@ -491,7 +518,7 @@
         ip: ip, estado: 'pendiente', intentos: 0
       });
       guardarCola();
-      mostrarEstado('✅ Escaneado: ' + codigo, 'ok');
+      mostrarEstado('✅ Escaneado: ' + textoDe(codigo), 'ok');
       vibrar(100);
       sonidoOk();
       if (!ip) obtenerIP();
@@ -510,7 +537,7 @@
       try {
         const guardado = JSON.parse(localStorage.getItem(CLAVE_COLA) || '[]');
         if (!guardado.length) return;
-        guardado.forEach(i => { i.estado = 'pendiente'; enSesion.add(i.codigo); agregarItem(i); });
+        guardado.forEach(i => { i.estado = 'pendiente'; clavesDe(i.codigo).forEach(k => enSesion.add(k)); agregarItem(i); });
         mostrarEstado('⏳ Se recuperaron ' + guardado.length + ' escaneos pendientes; enviando…', 'procesando');
         procesarCola();
       } catch (e) {}
